@@ -1,0 +1,126 @@
+name: Test
+
+on:
+  push:
+    branches: [ main, master, develop ]
+  pull_request:
+    branches: [ main, master, develop ]
+
+# Cancel previous runs when new commits are pushed
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v5
+
+    - name: Set up Go
+      uses: actions/setup-go@v6
+      with:
+        go-version: '1.25'
+        cache: true
+        cache-dependency-path: go.sum
+
+    - name: Download dependencies
+      run: go mod download
+
+    - name: Run golangci-lint
+      uses: golangci/golangci-lint-action@v8
+      with:
+        version: latest
+        args: --timeout=5m
+
+  test:
+    name: Test
+    runs-on: ${{ matrix.os }}
+    needs: lint
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        go: ['1.25']
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v5
+
+    - name: Set up Go
+      uses: actions/setup-go@v6
+      with:
+        go-version: ${{ matrix.go }}
+        cache: true
+        cache-dependency-path: go.sum
+
+    - name: Download dependencies
+      run: go mod download
+
+    - name: Run tests
+      run: go test -v -race -coverprofile=coverage.out ./...
+
+    - name: Display coverage
+      run: go tool cover -func=coverage.out
+
+    - name: Upload coverage to Codecov
+      uses: codecov/codecov-action@v5
+      if: matrix.os == 'ubuntu-latest' && matrix.go == '1.25'
+      with:
+        files: ./coverage.out
+        flags: unittests
+        name: codecov-umbrella
+
+  verify-pure-go:
+    name: Verify Pure Go Build
+    runs-on: ubuntu-latest
+    needs: lint
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v5
+
+    - name: Set up Go
+      uses: actions/setup-go@v6
+      with:
+        go-version: '1.25'
+        cache: true
+        cache-dependency-path: go.sum
+
+    - name: Download dependencies
+      run: go mod download
+
+    - name: Verify no CGO dependencies
+      run: |
+        echo "Checking for C dependencies..."
+        go list -f '{{if not .Standard}}{{.ImportPath}}{{end}}' ./... | xargs go list -f '{{if .CgoFiles}}{{.ImportPath}} uses CGO{{end}}' || true
+        
+        echo ""
+        echo "Building with CGO_ENABLED=0..."
+        CGO_ENABLED=0 go build ./... && echo "✅ Pure Go build successful" || (echo "❌ Build failed" && exit 1)
+
+    - name: Build and verify binary
+      run: |
+        CGO_ENABLED=0 go build -o telnet ./cmd/telnet
+        
+        echo "Binary info:"
+        file telnet
+        ls -lh telnet
+        
+        # Verify it's statically linked
+        ldd_output=$(ldd telnet 2>&1 || true)
+        echo "$ldd_output"
+        
+        if echo "$ldd_output" | grep -q "not a dynamic executable"; then
+          echo "✅ Binary is statically linked"
+        else
+          echo "❌ Binary is dynamically linked"
+          exit 1
+        fi
+
+    - name: Test binary
+      run: |
+        ./telnet --version
+        ./telnet --help
+        ./telnet --test google.com 80
+        echo "✅ Binary tests passed"
+
