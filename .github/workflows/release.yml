@@ -93,7 +93,7 @@ jobs:
 
     - name: Install UPX
       run: |
-        UPX_VERSION=4.2.4
+        UPX_VERSION=5.0.2
         echo "Installing UPX version $UPX_VERSION"
         
         # Download UPX for Linux (we're running on ubuntu-latest)
