@@ -1,0 +1,90 @@
+version: 2.0
+
+project "telnet" version "1.0.0":
+	set binary_name to "telnet"
+	set build_dir to "bin"
+	set ldflags to "-ldflags='-s -w'"
+	set platforms as list to "darwin/amd64,darwin/arm64,linux/amd64,linux/arm64,windows/amd64"
+
+task "help" means "Show this help message":
+	info "Usage: xdrun [task_name] [param1=value1] [param2=value2]"
+	info ""
+	info "Available tasks:"
+	info "  build                Build the telnet binary (pure Go, no C dependencies)"
+	info "  clean                Remove build artifacts"
+	info "  test                 Run tests"
+	info "  verify-pure-go       Verify no C dependencies in the build"
+	info "  install              Install the binary to $GOPATH/bin"
+	info "  cross-compile        Cross-compile for all platforms"
+	info "  deps                 Download dependencies"
+	info "  run                  Build and run the telnet client"
+
+task "build" means "Build the telnet binary (pure Go, no C dependencies)":
+	info "Building {$globals.binary_name} with CGO_ENABLED=0..."
+	
+	shell "mkdir -p {$globals.build_dir}"
+	shell "CGO_ENABLED=0 go build {$globals.ldflags} -o {$globals.build_dir}/{$globals.binary_name} ./cmd/telnet"
+	
+	success "Build complete: {$globals.build_dir}/{$globals.binary_name}"
+
+task "clean" means "Remove build artifacts":
+	info "Cleaning build artifacts..."
+	
+	shell "rm -rf {$globals.build_dir}"
+	shell "go clean"
+	
+	success "Clean complete"
+
+task "test" means "Run tests":
+	info "Running tests..."
+	shell "CGO_ENABLED=0 go test -v ./..."
+
+task "verify-pure-go" means "Verify no C dependencies in the build":
+	info "Checking for C dependencies..."
+	
+	shell "go list -f '{{if not .Standard}}{{.ImportPath}}{{end}}' ./... | xargs go list -f '{{if .CgoFiles}}{{.ImportPath}} uses CGO{{end}}' || true"
+	info ""
+	info "Build verification with CGO_ENABLED=0..."
+	
+	try:
+		shell "CGO_ENABLED=0 go build ./..."
+		success "✓ Pure Go build successful"
+	catch:
+		error "✗ Build failed"
+
+task "install" means "Install the binary to $GOPATH/bin":
+	depends on "build"
+	
+	info "Installing {$globals.binary_name}..."
+	
+	capture from shell "echo $GOPATH" as $gopath
+	shell "cp {$globals.build_dir}/{$globals.binary_name} {$gopath}/bin/"
+	
+	success "Installed to {$gopath}/bin/{$globals.binary_name}"
+
+task "cross-compile" means "Cross-compile for all platforms":
+	info "Cross-compiling for multiple platforms..."
+	
+	shell "mkdir -p {$globals.build_dir}"
+	
+	for each $platform in $globals.platforms:
+		capture from shell "echo {$platform} | cut -d/ -f1" as $goos
+		capture from shell "echo {$platform} | cut -d/ -f2" as $goarch
+		
+		shell "GOOS={$goos} GOARCH={$goarch} CGO_ENABLED=0 go build {$globals.ldflags} -o {$globals.build_dir}/{$globals.binary_name}-{$goos}-{$goarch} ./cmd/telnet"
+		info "Built {$globals.binary_name}-{$goos}-{$goarch}"
+	
+	success "Cross-compilation complete"
+
+task "deps" means "Download dependencies":
+	info "Downloading dependencies..."
+	
+	shell "go mod download"
+	shell "go mod tidy"
+	
+	success "Dependencies updated"
+
+task "run" means "Build and run the telnet client":
+	depends on "build"
+	
+	shell "{$globals.build_dir}/{$globals.binary_name}"
