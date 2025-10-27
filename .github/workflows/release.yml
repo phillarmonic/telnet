@@ -264,14 +264,14 @@ jobs:
 
     - name: Upload build artifacts (on failure)
       if: failure()
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v5
       with:
         name: build-logs-${{ matrix.goos }}-${{ matrix.goarch }}
         path: dist/${{ matrix.goos }}-${{ matrix.goarch }}
 
     - name: Upload build artifacts (for PR testing)
       if: github.event_name == 'pull_request'
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v5
       with:
         name: telnet-${{ matrix.goos }}-${{ matrix.goarch }}
         path: dist/${{ matrix.goos }}-${{ matrix.goarch }}/${{ steps.binary.outputs.name }}
